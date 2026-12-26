@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Gestão Financeira Doméstica — controle receitas, despesas, investimentos e metas mensais. Dados salvos no seu navegador.">
+  <meta name="description" content="Gestão Financeira Doméstica — controle receitas, despesas, investimentos e metas mensais. Seus dados salvos na sua conta, acessíveis de qualquer aparelho.">
   <title>Gestão Financeira Doméstica</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -12,12 +12,52 @@
     <div class="brand">
       <span class="brand-icon" aria-hidden="true">💰</span>
       <div>
-        <h1>Gestão Financeira Doméstica</h1>
-        <p>Receitas, despesas, investimentos e metas — direto no navegador.</p>
+        <h1>Gestão Financeira Doméstica <span class="badge badge-version">v2</span></h1>
+        <p>Receitas, despesas, investimentos e metas — na sua conta, de qualquer aparelho.</p>
       </div>
     </div>
-    <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Alternar modo claro/escuro">🌙 Modo escuro</button>
+    <div class="topbar-actions">
+      <div id="activeProfileBar" class="active-profile" hidden>
+        <span id="activeProfileChip" class="profile-chip" aria-label="Usuário conectado"></span>
+        <button id="accountBtn" class="btn btn-ghost" type="button">Minha conta</button>
+        <button id="logoutBtn" class="btn btn-ghost" type="button">Sair</button>
+      </div>
+      <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Alternar modo claro/escuro">🌙 Modo escuro</button>
+    </div>
   </header>
+
+  <section id="profileGate" class="profile-gate" aria-label="Entrar ou criar conta" hidden>
+    <div class="panel profile-panel">
+      <h2 id="authTitle">Entrar</h2>
+      <p class="hint">Só apelido e senha — sem e-mail, sem CPF, sem nenhum dado
+        pessoal. Seus lançamentos ficam salvos na sua conta e você acessa de
+        qualquer aparelho.</p>
+      <div class="view-toggle auth-tabs" role="group" aria-label="Entrar ou criar conta">
+        <button id="tabLogin" class="btn btn-toggle active" type="button">Entrar</button>
+        <button id="tabRegister" class="btn btn-toggle" type="button">Criar conta</button>
+      </div>
+      <form id="authForm" novalidate>
+        <label>Apelido
+          <input id="authUsername" type="text" placeholder="Ex.: Hugo, Casa, Eu…"
+                 maxlength="30" required autocomplete="username">
+        </label>
+        <label>Senha
+          <input id="authPassword" type="password" placeholder="Mínimo de 6 caracteres"
+                 maxlength="128" required autocomplete="current-password">
+        </label>
+        <label id="authExamplesWrap" class="check-label" hidden>
+          <input id="authExamples" type="checkbox" checked> Começar com dados de exemplo
+        </label>
+        <p id="authError" class="form-error" role="alert" hidden></p>
+        <button id="authSubmit" class="btn btn-primary btn-block" type="submit">Entrar</button>
+      </form>
+      <p class="hint profile-note">O apelido é único: se alguém já usa o que você
+        escolheu, será preciso escolher outro. Como não pedimos e-mail, não há
+        como recuperar a senha — guarde-a bem.</p>
+    </div>
+  </section>
+
+  <div id="appShell" hidden>
 
   <section class="period-bar" aria-label="Seleção de período">
     <div class="period-controls">
@@ -163,10 +203,70 @@
       </div>
     </section>
   </main>
+  </div><!-- /appShell -->
 
   <footer>
-    <p>Seus dados ficam salvos apenas neste navegador (localStorage) — nada é enviado para servidor algum.</p>
+    <p>Gestão Financeira Doméstica <span class="badge badge-version">v2</span> —
+      seus dados ficam salvos na sua conta (banco de dados na nuvem),
+      isolados por usuário e acessíveis de qualquer aparelho.</p>
   </footer>
+
+  <dialog id="accountDialog" aria-labelledby="accountTitle">
+    <h2 id="accountTitle">Minha conta</h2>
+    <p class="hint">Conectado como <strong id="accountUsername"></strong>.
+      Só guardamos seu apelido e a senha em forma de hash — nenhum dado pessoal.</p>
+
+    <h3>Trocar apelido</h3>
+    <form id="renameForm" novalidate>
+      <label>Novo apelido
+        <input id="renameUsername" type="text" maxlength="30" required autocomplete="username">
+      </label>
+      <label>Senha atual
+        <input id="renamePassword" type="password" maxlength="128" required autocomplete="current-password">
+      </label>
+      <p id="renameError" class="form-error" role="alert" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar apelido</button>
+      </div>
+    </form>
+
+    <hr>
+
+    <h3>Trocar senha</h3>
+    <form id="passwordForm" novalidate>
+      <label>Senha atual
+        <input id="currentPassword" type="password" maxlength="128" required autocomplete="current-password">
+      </label>
+      <label>Nova senha
+        <input id="newPassword" type="password" maxlength="128" required autocomplete="new-password">
+      </label>
+      <p id="passwordError" class="form-error" role="alert" hidden></p>
+      <p id="passwordOk" class="form-ok" role="status" hidden>Senha trocada com sucesso.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Trocar senha</button>
+      </div>
+    </form>
+
+    <hr>
+
+    <h3>Excluir conta</h3>
+    <p class="hint">Apaga sua conta e <strong>todos</strong> os seus dados
+      (lançamentos, categorias e metas) do banco. Não tem volta, e o apelido
+      fica livre para outra pessoa usar.</p>
+    <form id="deleteAccountForm" novalidate>
+      <label>Senha atual
+        <input id="deletePassword" type="password" maxlength="128" required autocomplete="current-password">
+      </label>
+      <p id="deleteError" class="form-error" role="alert" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn-danger" type="submit">Excluir minha conta</button>
+      </div>
+    </form>
+
+    <div class="form-actions">
+      <button id="accountClose" class="btn btn-ghost" type="button">Fechar</button>
+    </div>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

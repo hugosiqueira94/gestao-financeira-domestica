@@ -1,20 +1,15 @@
 "use strict";
-/* Gestão Financeira Doméstica — app estático, sem dependências.
-   Dados persistidos em localStorage. Funções puras no topo (testáveis em Node). */
+/* Gestão Financeira Doméstica v2 — front estático + API (Cloudflare Worker + D1).
+   Usuários só com apelido + senha (sem dados pessoais), apelido único global.
+   Os dados ficam no banco, isolados por usuário; no navegador guardamos
+   apenas o token de sessão e a preferência de tema. */
 
-var STORAGE_KEY = "gestao-financeira-domestica-v1";
+/* URL da API. Após o deploy do Worker, troque pelo endereço real, ex.:
+   "https://gestao-financeira-api.seu-subdominio.workers.dev" */
+var API_BASE = "https://gestao-financeira-api.hugosiqueira.workers.dev";
 
-var DEFAULT_CATEGORIES = [
-  { id: "moradia",        name: "Moradia",            color: "#f97316", goal: 25 },
-  { id: "transporte",     name: "Transporte",         color: "#0ea5e9", goal: 10 },
-  { id: "alimentacao",    name: "Alimentação",        color: "#22c55e", goal: 15 },
-  { id: "contas-fixas",   name: "Contas Fixas",       color: "#eab308", goal: 15 },
-  { id: "lazer",          name: "Lazer",              color: "#ec4899", goal: 10 },
-  { id: "saude",          name: "Saúde",              color: "#14b8a6", goal: 5 },
-  { id: "salario",        name: "Salário/Renda Extra",color: "#16a34a", goal: 0 },
-  { id: "investimentos",  name: "Investimentos",      color: "#7c3aed", goal: 15 },
-  { id: "outros",         name: "Outros",             color: "#94a3b8", goal: 5 }
-];
+var TOKEN_KEY = "gestao-financeira-domestica-v2:token";
+var THEME_KEY = "gestao-financeira-domestica-v2:theme";
 
 var PALETTE = ["#f97316","#0ea5e9","#22c55e","#eab308","#ec4899","#14b8a6",
                "#7c3aed","#ef4444","#6366f1","#84cc16","#f59e0b","#06b6d4"];
@@ -27,7 +22,6 @@ var MONTH_SHORT = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","
 
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
-/** Filtra lançamentos do período. view: "monthly" | "annual"; month: 0-11. */
 function filterEntries(entries, view, year, month) {
   return entries.filter(function (e) {
     var parts = String(e.date || "").split("-");
@@ -113,39 +107,9 @@ function slugify(name) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "categoria";
 }
 
-function exampleEntries(year, month) {
-  function d(day) {
-    var mm = String(month + 1).padStart(2, "0");
-    var dd = String(day).padStart(2, "0");
-    return year + "-" + mm + "-" + dd;
-  }
-  var raw = [
-    ["receita",      "Salário",                    8500.00, "salario",       5],
-    ["receita",      "Renda extra (freelance)",    1200.00, "salario",       18],
-    ["despesa",      "Aluguel",                    2200.00, "moradia",       5],
-    ["despesa",      "Condomínio",                  450.00, "moradia",       10],
-    ["despesa",      "Supermercado",                980.50, "alimentacao",   8],
-    ["despesa",      "Feira e padaria",             320.00, "alimentacao",   15],
-    ["despesa",      "Combustível",                 400.00, "transporte",    12],
-    ["despesa",      "Aplicativo de transporte",    150.75, "transporte",    20],
-    ["despesa",      "Energia elétrica",            280.00, "contas-fixas",  14],
-    ["despesa",      "Internet e celular",          199.90, "contas-fixas",  14],
-    ["despesa",      "Plano de saúde",              520.00, "saude",         10],
-    ["despesa",      "Cinema e jantar fora",        350.00, "lazer",         21],
-    ["investimento", "Tesouro Selic",              1000.00, "investimentos", 6],
-    ["investimento", "Fundo de emergência",         500.00, "investimentos", 6]
-  ];
-  return raw.map(function (r, i) {
-    return { id: "exemplo-" + year + "-" + (month + 1) + "-" + i,
-             type: r[0], description: r[1], value: r[2],
-             categoryId: r[3], date: d(r[4]), example: true };
-  });
-}
-
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { DEFAULT_CATEGORIES, filterEntries, computeTotals,
-    outflowsByCategory, goalComparison, goalsSum, monthlyFlow,
-    formatBRL, slugify, exampleEntries, round2 };
+  module.exports = { filterEntries, computeTotals, outflowsByCategory,
+    goalComparison, goalsSum, monthlyFlow, formatBRL, slugify, round2 };
 }
 
 /* ---------- Aplicação (somente no navegador) ---------- */
@@ -153,39 +117,11 @@ if (typeof document !== "undefined") {
   (function () {
     var now = new Date();
     var view = { mode: "monthly", year: now.getFullYear(), month: now.getMonth() };
-    var state = loadState();
-
-    function defaultState() {
-      var goals = {};
-      DEFAULT_CATEGORIES.forEach(function (c) { goals[c.id] = c.goal; });
-      return {
-        categories: DEFAULT_CATEGORIES.map(function (c) {
-          return { id: c.id, name: c.name, color: c.color };
-        }),
-        goals: goals,
-        entries: exampleEntries(view.year, view.month),
-        theme: null
-      };
-    }
-
-    function loadState() {
-      try {
-        var raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return defaultState();
-        var parsed = JSON.parse(raw);
-        if (!parsed || !Array.isArray(parsed.entries) || !Array.isArray(parsed.categories)) {
-          return defaultState();
-        }
-        parsed.goals = parsed.goals || {};
-        return parsed;
-      } catch (err) {
-        return defaultState();
-      }
-    }
-
-    function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (err) { /* sem espaço/sem permissão */ }
-    }
+    var currentUser = null;   // {id, username}
+    var state = null;         // {categories, goals, entries} do ano carregado
+    var loadedYear = null;
+    var authMode = "login";   // "login" | "register"
+    var goalTimers = {};
 
     function $(id) { return document.getElementById(id); }
     function esc(s) {
@@ -206,6 +142,57 @@ if (typeof document !== "undefined") {
         ? "de " + view.year
         : "de " + MONTH_NAMES[view.month].toLowerCase() + " de " + view.year;
     }
+    function avatarColor(username) {
+      var hash = 0;
+      var s = String(username || "?");
+      for (var i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+      return PALETTE[hash % PALETTE.length];
+    }
+
+    /* ----- cliente da API ----- */
+    function getToken() {
+      try { return localStorage.getItem(TOKEN_KEY); } catch (err) { return null; }
+    }
+    function setToken(token) {
+      try {
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+      } catch (err) { /* sem localStorage: sessão dura só nesta aba */ }
+    }
+
+    function api(path, options) {
+      options = options || {};
+      var headers = { "Content-Type": "application/json" };
+      var token = getToken();
+      if (token && options.auth !== false) headers.Authorization = "Bearer " + token;
+      return fetch(API_BASE + path, {
+        method: options.method || "GET",
+        headers: headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok) {
+            var err = new Error(data.error || "Algo deu errado. Tente de novo.");
+            err.status = res.status;
+            throw err;
+          }
+          return data;
+        });
+      }).catch(function (err) {
+        if (err && err.status) throw err;
+        throw new Error("Não foi possível falar com o servidor. " +
+          "Verifique sua conexão e tente de novo.");
+      });
+    }
+
+    function handleApiError(err) {
+      if (err && err.status === 401 && currentUser) {
+        setToken(null);
+        showGate("Sua sessão expirou. Entre novamente.");
+        return;
+      }
+      alert(err && err.message ? err.message : "Algo deu errado. Tente de novo.");
+    }
 
     /* ----- tema ----- */
     function applyTheme(theme) {
@@ -216,8 +203,9 @@ if (typeof document !== "undefined") {
     }
     $("themeToggle").addEventListener("click", function () {
       var isDark = document.documentElement.getAttribute("data-theme") === "dark";
-      state.theme = isDark ? "light" : "dark";
-      saveState(); applyTheme(state.theme);
+      var theme = isDark ? "light" : "dark";
+      try { localStorage.setItem(THEME_KEY, theme); } catch (err) {}
+      applyTheme(theme);
     });
 
     /* ----- seletor de período ----- */
@@ -238,29 +226,59 @@ if (typeof document !== "undefined") {
       $("viewAnnual").classList.toggle("active", annual);
       $("annualPanel").hidden = !annual;
     }
+    function changePeriod() {
+      if (view.year !== loadedYear) {
+        loadYearData(view.year).then(render).catch(handleApiError);
+      } else {
+        render();
+      }
+    }
     monthSelect.addEventListener("change", function () {
       view.month = Number(monthSelect.value); render();
     });
     $("yearInput").addEventListener("change", function () {
       var y = Number($("yearInput").value);
-      if (y >= 2000 && y <= 2100) { view.year = y; render(); }
+      if (y >= 2000 && y <= 2100) { view.year = y; changePeriod(); }
       else syncPeriodControls();
     });
     function shiftMonth(delta) {
       var d = new Date(view.year, view.month + delta, 1);
-      view.year = d.getFullYear(); view.month = d.getMonth(); render();
+      view.year = d.getFullYear(); view.month = d.getMonth(); changePeriod();
     }
     $("prevMonth").addEventListener("click", function () { shiftMonth(-1); });
     $("nextMonth").addEventListener("click", function () { shiftMonth(1); });
     $("todayBtn").addEventListener("click", function () {
       var t = new Date();
-      view.year = t.getFullYear(); view.month = t.getMonth(); render();
+      view.year = t.getFullYear(); view.month = t.getMonth(); changePeriod();
     });
     $("viewMonthly").addEventListener("click", function () { view.mode = "monthly"; render(); });
     $("viewAnnual").addEventListener("click", function () { view.mode = "annual"; render(); });
 
+    /* ----- dados ----- */
+    function mapEntry(e) {
+      return { id: e.id, type: e.type, description: e.description,
+               value: e.amountCents / 100, categoryId: e.categoryId,
+               date: e.date, example: !!e.example };
+    }
+    function loadYearData(year) {
+      return api("/api/data?year=" + year).then(function (data) {
+        currentUser = data.user;
+        state = {
+          categories: data.categories.map(function (c) {
+            return { id: c.id, name: c.name, slug: c.slug, color: c.color };
+          }),
+          goals: {},
+          entries: data.entries.map(mapEntry)
+        };
+        data.categories.forEach(function (c) { state.goals[c.id] = c.goalPercent; });
+        loadedYear = data.year;
+        return data;
+      });
+    }
+
     /* ----- lançamentos: CRUD ----- */
     function fillCategorySelect() {
+      if (!state) return;
       var sel = $("entryCategory");
       var current = sel.value;
       sel.innerHTML = state.categories.map(function (c) {
@@ -286,24 +304,27 @@ if (typeof document !== "undefined") {
       ev.preventDefault();
       var value = round2(parseFloat(String($("entryValue").value).replace(",", ".")));
       if (!(value > 0)) { alert("Informe um valor maior que zero."); return; }
-      var data = {
+      var payload = {
         type: $("entryType").value,
         description: $("entryDescription").value.trim(),
-        value: value,
+        amountCents: Math.round(value * 100),
         categoryId: $("entryCategory").value,
         date: $("entryDate").value
       };
-      if (!data.description || !data.date) return;
+      if (!payload.description || !payload.date) return;
       var id = $("entryId").value;
-      if (id) {
-        var existing = state.entries.find(function (e) { return e.id === id; });
-        if (existing) Object.assign(existing, data, { example: false });
-      } else {
-        state.entries.push(Object.assign(
-          { id: "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), example: false },
-          data));
-      }
-      saveState(); resetEntryForm(); render();
+      var entryYear = Number(payload.date.slice(0, 4));
+      var submit = $("entrySubmit");
+      submit.disabled = true;
+      var request = id
+        ? api("/api/entries/" + encodeURIComponent(id), { method: "PATCH", body: payload })
+        : api("/api/entries", { method: "POST", body: payload });
+      request.then(function () {
+        resetEntryForm();
+        if (entryYear !== loadedYear) { view.year = entryYear; }
+        return loadYearData(view.year);
+      }).then(render).catch(handleApiError)
+        .finally(function () { submit.disabled = false; });
     });
     $("entryCancel").addEventListener("click", resetEntryForm);
 
@@ -328,24 +349,26 @@ if (typeof document !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else if (btn.getAttribute("data-action") === "delete") {
         if (confirm('Excluir o lançamento "' + entry.description + '"?')) {
-          state.entries = state.entries.filter(function (e) { return e.id !== id; });
-          saveState(); render();
+          api("/api/entries/" + encodeURIComponent(id), { method: "DELETE" })
+            .then(function () { return loadYearData(view.year); })
+            .then(render).catch(handleApiError);
         }
       }
     });
 
     $("clearExamples").addEventListener("click", function () {
       var count = state.entries.filter(function (e) { return e.example; }).length;
-      if (!count) { alert("Não há dados de exemplo para limpar."); return; }
-      if (confirm("Remover os " + count + " lançamentos de exemplo? Seus lançamentos reais serão mantidos.")) {
-        state.entries = state.entries.filter(function (e) { return !e.example; });
-        saveState(); render();
+      if (!count) { alert("Não há dados de exemplo para limpar neste ano."); return; }
+      if (confirm("Remover os lançamentos de exemplo? Seus lançamentos reais serão mantidos.")) {
+        api("/api/examples", { method: "DELETE" })
+          .then(function () { return loadYearData(view.year); })
+          .then(render).catch(handleApiError);
       }
     });
     $("reloadExamples").addEventListener("click", function () {
-      state.entries = state.entries.filter(function (e) { return !e.example; })
-        .concat(exampleEntries(view.year, view.month));
-      saveState(); render();
+      api("/api/examples", { method: "POST", body: { year: view.year, month: view.month } })
+        .then(function () { return loadYearData(view.year); })
+        .then(render).catch(handleApiError);
     });
 
     /* ----- categorias: CRUD ----- */
@@ -360,25 +383,13 @@ if (typeof document !== "undefined") {
       var name = $("categoryName").value.trim();
       if (!name) return;
       var id = $("categoryId").value;
-      var duplicate = state.categories.some(function (c) {
-        return c.id !== id && c.name.toLowerCase() === name.toLowerCase();
-      });
-      if (duplicate) { alert("Já existe uma categoria com esse nome."); return; }
-      if (id) {
-        var cat = state.categories.find(function (c) { return c.id === id; });
-        if (cat) cat.name = name;
-      } else {
-        var base = slugify(name), newId = base, n = 2;
-        while (state.categories.some(function (c) { return c.id === newId; })) {
-          newId = base + "-" + n++;
-        }
-        state.categories.push({
-          id: newId, name: name,
-          color: PALETTE[state.categories.length % PALETTE.length]
-        });
-        if (state.goals[newId] == null) state.goals[newId] = 0;
-      }
-      saveState(); resetCategoryForm(); render();
+      var request = id
+        ? api("/api/categories/" + encodeURIComponent(id), { method: "PATCH", body: { name: name } })
+        : api("/api/categories", { method: "POST", body: { name: name } });
+      request.then(function () {
+        resetCategoryForm();
+        return loadYearData(view.year);
+      }).then(render).catch(handleApiError);
     });
     $("categoryCancel").addEventListener("click", resetCategoryForm);
     $("categoryList").addEventListener("click", function (ev) {
@@ -394,14 +405,11 @@ if (typeof document !== "undefined") {
         $("categoryCancel").hidden = false;
         $("categoryName").focus();
       } else if (btn.getAttribute("data-action") === "delete") {
-        if (id === "outros") { alert('A categoria "Outros" não pode ser excluída.'); return; }
+        if (cat.slug === "outros") { alert('A categoria "Outros" não pode ser excluída.'); return; }
         if (confirm('Excluir a categoria "' + cat.name + '"? Os lançamentos dela vão para "Outros".')) {
-          state.entries.forEach(function (e) {
-            if (e.categoryId === id) e.categoryId = "outros";
-          });
-          state.categories = state.categories.filter(function (c) { return c.id !== id; });
-          delete state.goals[id];
-          saveState(); render();
+          api("/api/categories/" + encodeURIComponent(id), { method: "DELETE" })
+            .then(function () { return loadYearData(view.year); })
+            .then(render).catch(handleApiError);
         }
       }
     });
@@ -418,7 +426,6 @@ if (typeof document !== "undefined") {
     }
     function renderGoals() {
       renderGoalsBadge();
-
       $("goalsList").innerHTML = state.categories.map(function (cat) {
         var goal = Number(state.goals[cat.id]) || 0;
         return '<div class="goal-row">' +
@@ -435,7 +442,6 @@ if (typeof document !== "undefined") {
     function setGoal(id, value) {
       var v = Math.max(0, Math.min(100, Number(value) || 0));
       state.goals[id] = v;
-      saveState();
       // Não recria a lista (interromperia o arraste do slider):
       // só sincroniza o campo pareado, o selo da soma e o comparativo.
       document.querySelectorAll("[data-goal-range]").forEach(function (el) {
@@ -446,6 +452,12 @@ if (typeof document !== "undefined") {
       });
       renderGoalsBadge();
       renderCompare(periodEntries());
+      // Persiste com debounce, para não disparar uma chamada por pixel do slider.
+      clearTimeout(goalTimers[id]);
+      goalTimers[id] = setTimeout(function () {
+        api("/api/categories/" + encodeURIComponent(id),
+            { method: "PATCH", body: { goalPercent: v } }).catch(handleApiError);
+      }, 600);
     }
     $("goalsList").addEventListener("input", function (ev) {
       var rangeId = ev.target.getAttribute("data-goal-range");
@@ -453,7 +465,6 @@ if (typeof document !== "undefined") {
       if (rangeId) setGoal(rangeId, ev.target.value);
       else if (numberId) setGoal(numberId, ev.target.value);
     });
-
     /* ----- meta vs. real ----- */
     function renderCompare(entries) {
       var rows = goalComparison(state.categories, state.goals, entries)
@@ -577,6 +588,7 @@ if (typeof document !== "undefined") {
 
     /* ----- render geral ----- */
     function render() {
+      if (!state) return;
       syncPeriodControls();
       var entries = periodEntries();
       var totals = computeTotals(entries);
@@ -626,9 +638,165 @@ if (typeof document !== "undefined") {
       $("entriesEmpty").hidden = entries.length > 0;
     }
 
-    applyTheme(state.theme);
-    saveState();
-    resetEntryForm();
-    render();
+    /* ----- conta: entrar / criar / sair / gerenciar ----- */
+    function showGate(message) {
+      currentUser = null;
+      state = null;
+      loadedYear = null;
+      $("appShell").hidden = true;
+      $("profileGate").hidden = false;
+      $("activeProfileBar").hidden = true;
+      var error = $("authError");
+      if (message) { error.textContent = message; error.hidden = false; }
+      else error.hidden = true;
+    }
+
+    function showApp() {
+      $("profileGate").hidden = true;
+      $("appShell").hidden = false;
+      $("activeProfileBar").hidden = false;
+      var initial = String(currentUser.username || "?").charAt(0).toUpperCase();
+      $("activeProfileChip").innerHTML =
+        '<span class="avatar avatar-sm" style="background:' +
+        esc(avatarColor(currentUser.username)) + '" aria-hidden="true">' +
+        esc(initial) + "</span><span>" + esc(currentUser.username) + "</span>";
+      resetEntryForm();
+      resetCategoryForm();
+      render();
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      var register = mode === "register";
+      $("tabLogin").classList.toggle("active", !register);
+      $("tabRegister").classList.toggle("active", register);
+      $("authTitle").textContent = register ? "Criar conta" : "Entrar";
+      $("authSubmit").textContent = register ? "Criar conta" : "Entrar";
+      $("authExamplesWrap").hidden = !register;
+      $("authPassword").setAttribute("autocomplete",
+        register ? "new-password" : "current-password");
+      $("authError").hidden = true;
+    }
+    $("tabLogin").addEventListener("click", function () { setAuthMode("login"); });
+    $("tabRegister").addEventListener("click", function () { setAuthMode("register"); });
+
+    $("authForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var username = $("authUsername").value.trim();
+      var password = $("authPassword").value;
+      var submit = $("authSubmit");
+      var error = $("authError");
+      error.hidden = true;
+      submit.disabled = true;
+      var request = authMode === "register"
+        ? api("/api/auth/register", { auth: false, method: "POST", body: {
+            username: username, password: password,
+            withExamples: $("authExamples").checked,
+            year: view.year, month: view.month } })
+        : api("/api/auth/login", { auth: false, method: "POST",
+            body: { username: username, password: password } });
+      request.then(function (data) {
+        setToken(data.token);
+        currentUser = data.user;
+        $("authPassword").value = "";
+        return loadYearData(view.year);
+      }).then(showApp).catch(function (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+      }).finally(function () { submit.disabled = false; });
+    });
+
+    $("logoutBtn").addEventListener("click", function () {
+      api("/api/auth/logout", { method: "POST" }).catch(function () {})
+        .finally(function () {
+          setToken(null);
+          showGate();
+        });
+    });
+
+    function formError(id, message) {
+      var el = $(id);
+      el.textContent = message || "";
+      el.hidden = !message;
+    }
+
+    $("accountBtn").addEventListener("click", function () {
+      $("accountUsername").textContent = currentUser.username;
+      $("renameUsername").value = currentUser.username;
+      $("renamePassword").value = "";
+      $("currentPassword").value = "";
+      $("newPassword").value = "";
+      $("deletePassword").value = "";
+      formError("renameError"); formError("passwordError"); formError("deleteError");
+      $("passwordOk").hidden = true;
+      $("accountDialog").showModal();
+    });
+    $("accountClose").addEventListener("click", function () { $("accountDialog").close(); });
+
+    $("renameForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      formError("renameError");
+      api("/api/me", { method: "PATCH", body: {
+        username: $("renameUsername").value.trim(),
+        password: $("renamePassword").value } })
+        .then(function (data) {
+          currentUser = data.user;
+          $("accountUsername").textContent = currentUser.username;
+          $("renamePassword").value = "";
+          showApp();
+          alert("Apelido atualizado para \"" + currentUser.username + "\".");
+        })
+        .catch(function (err) { formError("renameError", err.message); });
+    });
+
+    $("passwordForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      formError("passwordError");
+      $("passwordOk").hidden = true;
+      api("/api/me/password", { method: "POST", body: {
+        currentPassword: $("currentPassword").value,
+        newPassword: $("newPassword").value } })
+        .then(function () {
+          $("currentPassword").value = "";
+          $("newPassword").value = "";
+          $("passwordOk").hidden = false;
+        })
+        .catch(function (err) { formError("passwordError", err.message); });
+    });
+
+    $("deleteAccountForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      formError("deleteError");
+      var warning = "Excluir sua conta \"" + currentUser.username + "\"?\n\n" +
+        "Isso apaga TODOS os seus dados do banco (lançamentos, categorias e " +
+        "metas) e não tem volta.";
+      if (!confirm(warning)) return;
+      api("/api/me", { method: "DELETE",
+          body: { password: $("deletePassword").value } })
+        .then(function () {
+          $("accountDialog").close();
+          setToken(null);
+          showGate("Conta excluída. Seus dados foram apagados do banco.");
+        })
+        .catch(function (err) { formError("deleteError", err.message); });
+    });
+
+    /* ----- início ----- */
+    var savedTheme = null;
+    try { savedTheme = localStorage.getItem(THEME_KEY); } catch (err) {}
+    applyTheme(savedTheme);
+    setAuthMode("login");
+    if (getToken()) {
+      loadYearData(view.year).then(showApp).catch(function (err) {
+        if (err && err.status === 401) {
+          setToken(null);
+          showGate("Sua sessão expirou. Entre novamente.");
+        } else {
+          showGate(err.message);
+        }
+      });
+    } else {
+      showGate();
+    }
   })();
 }

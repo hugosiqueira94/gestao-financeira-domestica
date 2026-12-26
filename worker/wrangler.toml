@@ -1,0 +1,14 @@
+# Gestão Financeira Doméstica — API (Cloudflare Worker + D1)
+# Deploy: ver README.md na raiz do repositório (seção "Backend").
+
+name = "gestao-financeira-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gestao-financeira"
+# Preencha com o database_id retornado por `wrangler d1 create gestao-financeira`:
+# database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+database_id = "cb354a0e-e33d-40af-87bb-a488a07aa10c"
