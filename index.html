@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Gestão Financeira Doméstica — controle receitas, despesas, investimentos e metas mensais. Dados salvos no seu navegador.">
+  <title>Gestão Financeira Doméstica</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">💰</span>
+      <div>
+        <h1>Gestão Financeira Doméstica</h1>
+        <p>Receitas, despesas, investimentos e metas — direto no navegador.</p>
+      </div>
+    </div>
+    <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Alternar modo claro/escuro">🌙 Modo escuro</button>
+  </header>
+
+  <section class="period-bar" aria-label="Seleção de período">
+    <div class="period-controls">
+      <button id="prevMonth" class="btn btn-ghost" type="button" aria-label="Mês anterior">◀</button>
+      <label class="sr-only" for="monthSelect">Mês</label>
+      <select id="monthSelect"></select>
+      <label class="sr-only" for="yearInput">Ano</label>
+      <input id="yearInput" type="number" min="2000" max="2100" step="1">
+      <button id="nextMonth" class="btn btn-ghost" type="button" aria-label="Próximo mês">▶</button>
+      <button id="todayBtn" class="btn btn-ghost" type="button">Hoje</button>
+    </div>
+    <div class="view-toggle" role="group" aria-label="Tipo de visão">
+      <button id="viewMonthly" class="btn btn-toggle active" type="button">Visão Mensal</button>
+      <button id="viewAnnual" class="btn btn-toggle" type="button">Visão Anual</button>
+    </div>
+  </section>
+
+  <main>
+    <section class="cards" aria-label="Resumo do período">
+      <article class="card card-receita">
+        <h2>Total de Receitas</h2>
+        <p class="card-value" id="totalReceitas">R$ 0,00</p>
+        <p class="card-sub" id="countReceitas"></p>
+      </article>
+      <article class="card card-despesa">
+        <h2>Total de Despesas</h2>
+        <p class="card-value" id="totalDespesas">R$ 0,00</p>
+        <p class="card-sub" id="countDespesas"></p>
+      </article>
+      <article class="card card-investimento">
+        <h2>Total de Investimentos</h2>
+        <p class="card-value" id="totalInvestimentos">R$ 0,00</p>
+        <p class="card-sub" id="countInvestimentos"></p>
+      </article>
+      <article class="card card-saldo">
+        <h2>Saldo Disponível</h2>
+        <p class="card-value" id="saldoDisponivel">R$ 0,00</p>
+        <p class="card-sub">Receitas − Despesas − Investimentos</p>
+      </article>
+    </section>
+
+    <section class="panel" id="annualPanel" hidden>
+      <h2>Fluxo mês a mês <span class="panel-sub" id="annualYearLabel"></span></h2>
+      <div id="annualChart" class="chart-wrap"></div>
+      <div class="legend">
+        <span><i class="dot dot-receita"></i>Receitas</span>
+        <span><i class="dot dot-despesa"></i>Despesas</span>
+        <span><i class="dot dot-investimento"></i>Investimentos</span>
+        <span><i class="dot dot-saldo"></i>Saldo</span>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 id="formTitle">Novo lançamento</h2>
+        </div>
+        <form id="entryForm">
+          <input type="hidden" id="entryId">
+          <label>Tipo
+            <select id="entryType" required>
+              <option value="receita">Receita</option>
+              <option value="despesa" selected>Despesa</option>
+              <option value="investimento">Investimento</option>
+            </select>
+          </label>
+          <label>Descrição
+            <input id="entryDescription" type="text" placeholder="Ex.: Aluguel, salário, mercado…" required maxlength="120">
+          </label>
+          <div class="form-row">
+            <label>Valor (R$)
+              <input id="entryValue" type="number" min="0.01" step="0.01" placeholder="0,00" required>
+            </label>
+            <label>Data / referência
+              <input id="entryDate" type="date" required>
+            </label>
+          </div>
+          <label>Categoria
+            <select id="entryCategory" required></select>
+          </label>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" id="entrySubmit">Adicionar</button>
+            <button class="btn btn-ghost" type="button" id="entryCancel" hidden>Cancelar edição</button>
+          </div>
+        </form>
+
+        <hr>
+
+        <h3>Categorias</h3>
+        <form id="categoryForm" class="inline-form">
+          <input type="hidden" id="categoryId">
+          <label class="sr-only" for="categoryName">Nome da categoria</label>
+          <input id="categoryName" type="text" placeholder="Nova categoria" maxlength="40" required>
+          <button class="btn btn-secondary" type="submit" id="categorySubmit">Criar</button>
+          <button class="btn btn-ghost" type="button" id="categoryCancel" hidden>Cancelar</button>
+        </form>
+        <ul id="categoryList" class="category-list"></ul>
+        <p class="hint">Excluir uma categoria move os lançamentos dela para “Outros”.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Metas por categoria</h2>
+          <span id="goalsSum" class="badge"></span>
+        </div>
+        <p class="hint">Percentual desejado de cada categoria sobre o total de saídas (despesas + investimentos) do período.</p>
+        <div id="goalsList"></div>
+      </section>
+    </div>
+
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Distribuição real das saídas</h2>
+        <div id="donutChart" class="chart-wrap donut-wrap"></div>
+        <ul id="donutLegend" class="donut-legend"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Meta vs. Real</h2>
+        <div id="goalCompare"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Lançamentos <span class="panel-sub" id="entriesPeriodLabel"></span></h2>
+        <div class="panel-actions">
+          <button id="clearExamples" class="btn btn-ghost" type="button">Limpar dados de exemplo</button>
+          <button id="reloadExamples" class="btn btn-ghost" type="button">Recarregar exemplos</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th>
+              <th class="num">Valor</th><th aria-label="Ações"></th>
+            </tr>
+          </thead>
+          <tbody id="entriesBody"></tbody>
+        </table>
+        <p id="entriesEmpty" class="empty" hidden>Nenhum lançamento neste período. Adicione o primeiro no formulário acima.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Seus dados ficam salvos apenas neste navegador (localStorage) — nada é enviado para servidor algum.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
